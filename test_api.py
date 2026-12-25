@@ -63,6 +63,14 @@ def test_scenarios_ordonnes_et_accents_ignores():
     assert central["provision_scenario"] == central["provision_centrale"]
 
 
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_scenario_jamais_au_dessus_de_l_exposition(stage):
+    for pret in lire(f"/prets?limite=20&stage={stage}"):
+        for nom in ("favorable", "central", "adverse", "severe"):
+            r = lire(f"/prets/{pret['id']}/scenario/{nom}")
+            assert 0 <= r["provision_scenario"] <= pret["exposition"] + 0.01
+
+
 @pytest.mark.parametrize("url,code", [
     ("/prets/-1", 404),
     ("/prets/abc", 422),

@@ -39,6 +39,12 @@ LIBELLES = {
     "pret_sur_revenu": "montant du prêt / revenu",
     "encours_sur_revenu": "encours renouvelable / revenu",
     "mensualite_sur_revenu": "mensualité / revenu",
+    "emp_annees": "ancienneté dans l'emploi (années)",
+    "bc_util": "utilisation des cartes bancaires (%)",
+    "total_bc_limit": "plafond total des cartes bancaires",
+    "anciennete_credit": "ancienneté du crédit (années)",
+    "mort_acc": "comptes de prêt immobilier",
+    "num_tl_op_past_12m": "comptes ouverts sur 12 mois",
 }
 
 
@@ -143,17 +149,36 @@ def explication(identifiant: int, nombre: int = Query(5, ge=1, le=15)):
     }
 
 
+TOTAL = float(port["ecl_final"].sum())
+TOTAL_STAGE_3 = float(port.loc[port["stage"] == 3, "ecl_final"].sum())
+
+
+def provision_sous_scenario(centrale, ead, stage, cle):
+    """Un prêt en défaut a déjà une PD de 100 % : l'économie ne change que sa LGD.
+    Le reste de la variation du portefeuille revient aux prêts des stages 1 et 2, donc la somme
+    des prêts redonne le total du scénario."""
+    facteur_defaut = min(1.0, LGD + float(scen.loc[cle, "choc_lgd"])) / LGD
+    if stage == 3:
+        montant = centrale * facteur_defaut
+    else:
+        total = TOTAL * (1 + float(scen.loc[cle, "vs_central_%"]) / 100)
+        sains = TOTAL - TOTAL_STAGE_3
+        montant = centrale * (total - TOTAL_STAGE_3 * facteur_defaut) / sains if sains else centrale
+    return float(min(max(montant, 0.0), ead))
+
+
 @app.get("/prets/{identifiant}/scenario/{nom}")
 def scenario_pret(identifiant: int, nom: str):
     p = trouver(identifiant)
     cle = SCENARIOS.get(sans_accent(nom))
     if cle is None:
         raise HTTPException(404, f"Scénario inconnu. Choix : {', '.join(SCENARIOS)}")
-    variation = float(scen.loc[cle, "vs_central_%"]) / 100
+    montant = provision_sous_scenario(float(p["ecl_final"]), float(p["ead"]), int(p["stage"]), cle)
     return {
         "id": identifiant,
         "scenario": str(cle),
         "provision_centrale": round(float(p["ecl_final"]), 2),
-        "provision_scenario": round(float(p["ecl_final"]) * (1 + variation), 2),
-        "methode": "approximation : variation du portefeuille appliquée au prêt",
+        "provision_scenario": round(montant, 2),
+        "methode": "stage 3 : seul le choc de LGD s'applique ; stages 1 et 2 : variation moyenne des prêts "
+                   "non défaillants (approximation) ; jamais plus que l'exposition",
     }

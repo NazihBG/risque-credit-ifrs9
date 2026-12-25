@@ -14,9 +14,10 @@ Chaîne complète sur les prêts Lending Club à 36 mois : **octroi → probabil
 6. [Suivi du modèle](#6-suivi-du-modèle)
 7. [RAG sur la norme](#7-rag-sur-la-norme-ifrs-9)
 8. [Agent](#8-agent)
-9. [Limites](#9-limites)
-10. [Feuille de route](#10-feuille-de-route)
-11. [Reproduction](#11-reproduction)
+9. [Cockpit et API](#9-cockpit-et-api)
+10. [Limites](#10-limites)
+11. [Feuille de route](#11-feuille-de-route)
+12. [Reproduction](#12-reproduction)
 
 ## 1. Synthèse
 
@@ -204,7 +205,32 @@ Quatre outils : fiche d'un prêt, explication de la PD, perte selon un scénario
 
 **Incident instructif :** une première version annonçait le montant d'un prêt comme sa provision. Le contrôle automatique ne le voyait pas, car le nombre existait bien. Désormais, **tous les montants sont calculés, libellés et écrits par le code**.
 
-## 9. Limites
+## 9. Cockpit et API
+
+Interface locale en React, servie par FastAPI, sur les 586 573 prêts. Lecture seule, accessible uniquement depuis la machine (`127.0.0.1`), en français ou en anglais.
+
+| Page | Ce qu'elle apporte |
+|---|---|
+| Plateforme de portefeuille | 3 240 politiques d'octroi comparées au portefeuille actuel, avec la raison de chaque écart |
+| Comité des risques | Indicateurs clés, concentration, note de synthèse téléchargeable |
+| Portefeuille | Couverture par segment, décomposée entre répartition par stage et risque à stage égal |
+| Stress tests | Pondération des scénarios et sensibilité PD, LGD, EAD |
+| Prêt à 360° | Diagnostic rédigé : facteurs de risque, calcul de la provision, fiche téléchargeable |
+| Simulateur d'octroi | Effet d'une modification du dossier sur la PD |
+| Qualité des données, validation, méthode | Contrôles de cohérence, backtest, dérive, traçabilité des fichiers |
+
+Les explications sont construites à partir des contributions SHAP et de comparaisons dans le portefeuille (`explications.py`), sans IA générative. Elles décrivent le raisonnement du modèle, pas des causes établies.
+
+```
+pip install -r requirements.txt
+python cockpit.py                     # interface : http://127.0.0.1:8000
+uvicorn api:app --host 127.0.0.1      # API seule, documentation sur /docs
+python -m pytest -q test_api.py       # 18 tests
+```
+
+Le cockpit et l'API lisent les modèles exportés dans `kaggle/agent/`, non inclus dans ce dépôt. L'interface est déjà compilée dans `cockpit.html` ; pour la recompiler : `cd web && npm ci && npm run build`.
+
+## 10. Limites
 
 - Le classement en stages ignore la hausse de la PD depuis l'octroi, pourtant centrale dans IFRS 9.
 - La PD repose sur des données d'octroi, sans comportement ultérieur.
@@ -212,15 +238,18 @@ Quatre outils : fiche d'un prêt, explication de la PD, perte selon un scénario
 - Norme dans sa version de 2016, sans les amendements ultérieurs ; recherche limitée à la dépréciation (§ 5.5, B5.5, annexe A).
 - Paragraphes attendus non validés par un expert.
 - Échantillons de test du RAG et de l'agent petits.
+- Le modèle voit un montant plafonné à 35 000 $ (16 934 prêts du portefeuille sont au-delà).
+- Dans le cockpit, la provision d'un prêt sous scénario est une approximation pour les stages 1 et 2.
 
-## 10. Feuille de route
+## 11. Feuille de route
 
 - [ ] Annotation humaine et accord avec le juge LLM
 - [ ] Critère de hausse significative du risque fondé sur la PD
-- [ ] API FastAPI, interface Streamlit, tests, Docker, intégration continue
+- [x] API FastAPI, interface React, tests
+- [ ] Docker, intégration continue
 - [ ] Rapport de validation et synthèse pour comité des risques
 
-## 11. Reproduction
+## 12. Reproduction
 
 1. Importer `notebooks/risque_credit_ifrs9.ipynb` dans Kaggle et ajouter le jeu de données Lending Club.
 2. Exécuter la partie PD et ECL (CPU).
