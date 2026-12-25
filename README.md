@@ -1,354 +1,229 @@
-# Energy-Efficient LLM Benchmark — V4
+# Risque de crédit et IFRS 9 : modélisation de la PD, provisionnement, RAG et agent
 
-Banc de mesure de l'efficacité énergétique de l'inférence des grands modèles de langage sur
-NVIDIA A100 (40 / 80 GB) et H200. Le matériel est détecté automatiquement : aucun nom de GPU,
-aucune quantité de VRAM, aucun `dtype` n'est codé en dur.
+Chaîne complète sur les prêts Lending Club à 36 mois : **octroi → probabilité de défaut → provision IFRS 9 → scénarios → assistant interrogeant le portefeuille et la norme**, avec une évaluation à chaque étage, y compris quand elle est défavorable.
 
-| Livrable | Contenu |
+`Python` · `LightGBM` · `SHAP` · `IFRS 9` · `RAG` · `LangGraph` · `Qwen2.5`
+
+## Sommaire
+
+1. [Synthèse](#1-synthèse)
+2. [Architecture](#2-architecture)
+3. [Données et protocole](#3-données-et-protocole)
+4. [Modèle de PD](#4-modèle-de-pd)
+5. [Provision IFRS 9](#5-provision-ifrs-9)
+6. [Suivi du modèle](#6-suivi-du-modèle)
+7. [RAG sur la norme](#7-rag-sur-la-norme-ifrs-9)
+8. [Agent](#8-agent)
+9. [Limites](#9-limites)
+10. [Feuille de route](#10-feuille-de-route)
+11. [Reproduction](#11-reproduction)
+
+## 1. Synthèse
+
+| Domaine | Résultat principal | Lecture |
+|---|---|---|
+| Discrimination (test 2015) | AUC 0,681 (IC 0,678–0,684), KS 0,264 | Modeste mais stable ; scorecard à 0,667 |
+| Calibration (test 2015) | PD 13,45 % prédite, 14,89 % observée | Sous-estimation, surtout au-delà de 10 % de PD |
+| Provision au 31/12/2018 | 247,6 M$ (central), 268,4 M$ (pondéré) | 382,2 M$ en scénario sévère (+54 %) |
+| Concentration | 10 % des prêts = 61 % de la provision | Suivi ciblé possible |
+| RAG, recherche (20 questions neuves) | recall@5 0,600 ; agentique 0,700 | Gain non concluant, coût en temps élevé |
+| Agent (12 questions neuves) | 7/12 avec routage LLM | Insuffisant pour un usage autonome |
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+    A[Prêts Lending Club] --> B[Préparation et variables]
+    B --> C[Scorecard WOE]
+    B --> D[LightGBM monotone + calibration]
+    D --> E[ECL IFRS 9 : 3 stages]
+    M[Scénarios macro] --> E
+    N[Norme IFRS 9] --> F[Recherche hybride + reranker]
+    F --> G[Réponse à citations vérifiées]
+    E --> H[Agent LangGraph]
+    G --> H
+    D --> H
+```
+
+## 3. Données et protocole
+
+- **Source :** Lending Club, prêts acceptés 2007–2018 (données publiques Kaggle).
+- **Périmètre :** prêts à 36 mois, pour disposer d'un résultat final observable.
+- **Découpage temporel :** développement sur 2013–2014, test sur les prêts émis en 2015. Ce choix reproduit la situation réelle : prédire l'avenir à partir du passé.
+- **Prévention des fuites :** le modèle n'utilise que les informations disponibles à l'octroi.
+- **Discipline d'évaluation :** les jeux de test sont distincts des jeux de mise au point, et aucun réglage n'est fait d'après leurs résultats.
+
+## 4. Modèle de PD
+
+### 4.1 Deux modèles comparés
+
+- **Scorecard WOE + régression logistique :** la référence bancaire, lisible.
+- **LightGBM avec contraintes de monotonie**, hyperparamètres optimisés avec Optuna, puis **calibration de Platt**. Les contraintes empêchent des effets contraires au bon sens économique.
+
+| Mesure | Validation | Test 2015 |
+|---|---|---|
+| AUC LightGBM | 0,677 | 0,681 |
+| AUC scorecard | 0,662 | 0,667 |
+
+Le gain du modèle complexe est **faible** (environ 0,014 d'AUC). Une banque pourrait légitimement préférer la scorecard pour sa lisibilité.
+
+### 4.2 Explicabilité
+
+Les contributions SHAP placent en tête le score FICO, le nombre de comptes ouverts sur 24 mois et le revenu annuel.
+
+![Variables les plus influentes](resultats/04_variables.png)
+
+### 4.3 Traduction économique
+
+Seuil d'acceptation fixé **avant** le test :
+
+| Indicateur | Sans seuil | Avec seuil |
+|---|---|---|
+| Pertes | 274,0 M$ | 169,1 M$ (-38 %) |
+| Profit | 229,8 M$ | 212,4 M$ |
+| Rendement | 6,34 % | 7,21 % |
+
+Le seuil **améliore le rendement mais réduit le profit total** : le choix dépend de l'appétit au risque et du coût du capital.
+
+## 5. Provision IFRS 9
+
+### 5.1 Règles de classement
+
+| Stage | Règle du projet | Horizon de perte |
+|---|---|---|
+| 1 | Paiements à jour | 12 mois |
+| 2 | Période de grâce ou retard de 16 à 30 jours | Durée de vie |
+| 3 | Retard de plus de 30 jours ou défaut | Actif déprécié |
+
+Le stage 2 est plus prudent que la présomption des 30 jours (§ 5.5.11). Le stage 3 est nettement plus strict que la présomption des 90 jours (§ B5.5.37). **Ces deux écarts sont des choix à justifier devant un validateur.**
+
+### 5.2 Résultats au 31/12/2018 (586 573 prêts)
+
+| Stage | Exposition (M$) | Provision (M$) | Couverture |
+|---|---|---|---|
+| 1 | 4 474,2 | 143,8 | 3,2 % |
+| 2 | 59,1 | 11,1 | 18,7 % |
+| 3 | 104,4 | 92,7 | 88,7 % |
+| **Total** | **4 637,7** | **247,6** | **5,3 %** |
+
+La LGD retenue est de 88,7 %. La provision de stage 2 est sensible aux hypothèses (13 à 39 M$ selon l'analyse de sensibilité).
+
+![Exposition, provision et couverture par stage](resultats/01_stages.png)
+
+### 5.3 Scénarios macroéconomiques
+
+Scénarios construits à partir du chômage (série FRED) avec un choc sur la LGD.
+
+| Favorable | Central | Adverse | Sévère | Pondéré |
+|---|---|---|---|---|
+| 237,7 M$ | 247,6 M$ | 294,3 M$ | 382,2 M$ | 268,4 M$ |
+
+L'asymétrie est nette : -4 % dans le favorable, +54 % dans le sévère.
+
+![Provision selon le scénario](resultats/02_scenarios.png)
+
+### 5.4 Backtest 2015
+
+| | Prévu | Observé |
+|---|---|---|
+| Défauts | 8 215 | 8 602 |
+| Pertes | 59,1 M$ | 67,5 M$ |
+
+La sous-estimation des pertes (environ 12 %) va dans le même sens que celle de la PD.
+
+### 5.5 Concentration et segments
+
+![Concentration de la provision](resultats/03_concentration.png)
+
+L'objet `small_business` cumule la PD la plus élevée (20,8 %), la couverture la plus forte (9,9 %) et un classement plus faible (AUC 0,611).
+
+![Couverture par objet du prêt](resultats/05_segments_purpose.png)
+![Couverture par logement](resultats/05_segments_home_ownership.png)
+![Couverture par vérification du revenu](resultats/05_segments_verification_status.png)
+
+Les revenus vérifiés présentent un risque plus élevé. L'hypothèse d'une vérification ciblée sur les dossiers fragiles reste **à confirmer**. Cette analyse est descriptive et ne constitue pas un test d'équité.
+
+## 6. Suivi du modèle
+
+![Calibration et dérive](resultats/07_calibration_derive.png)
+
+- **Stabilité 2015 :** PSI du score de 0,016.
+- **Portefeuille 2018 :** l'utilisation des cartes et du crédit renouvelable approche 0,15–0,16 (zone à surveiller). L'écart mêle dérive et biais de survie.
+- **Actions proposées :** recalibrer les profils risqués, suivre ces deux variables, surveiller les segments en écart.
+
+Tableaux détaillés : [par année](resultats/performance_par_annee.csv), [par segment](resultats/performance_par_segment.csv), [dérive](resultats/derive_psi.csv).
+
+## 7. RAG sur la norme IFRS 9
+
+### 7.1 Chaîne de traitement
+
+- Règlement (UE) 2016/2067, version française : 457 paragraphes, 664 extraits.
+- Recherche hybride : BM25 (racinisation française) et plongements `bge-m3`, fusion des rangs.
+- Glossaire métier, suivi des renvois entre paragraphes, reranker `bge-reranker-v2-m3`.
+- Génération avec `Qwen2.5-7B-Instruct` (4 bits) : chaque réponse désigne ses phrases preuves, vérifiées par le code puis par un juge LLM. Sinon, le système s'abstient.
+
+### 7.2 Boucle agentique
+
+Un graphe LangGraph découpe la question, fait juger les extraits, puis relance une recherche ciblée (5 au maximum). Les deux premiers résultats de la recherche simple sont protégés. La boucle est testée contre les réponses illisibles et les numéros inventés.
+
+### 7.3 Évaluation
+
+| Jeu | recall@5 |
 |---|---|
-| `Energy_Efficient_LLM_Benchmark_V4.ipynb` | Le notebook, 73 cellules, directement exécutable |
-| `requirements_hpc.txt` | Dépendances, avec les précautions propres aux clusters |
-| `README.md` | Ce fichier |
+| Mise au point (28 questions) | 0,839 |
+| Premier test tenu à l'écart (24 questions) | 0,479 |
 
----
+Test final sur 20 questions neuves :
 
-## 1. Installation
+| Mesure | Simple | Agentique |
+|---|---|---|
+| recall@5 | 0,600 | 0,700 |
+| MRR | 0,504 | 0,550 |
+| nDCG@5 | 0,504 | 0,556 |
+| Taux de réponse | 60 % | 60 % |
+| Paragraphe attendu cité | 35 % | 35 % |
+| Temps médian | 12 s | 43 s |
 
-### Sur un cluster HPC
+**Conclusion :** 3 questions améliorées en recherche et aucune dégradée, mais l'intervalle du gain de recall inclut zéro. La recherche simple reste le choix par défaut. L'écart entre mise au point et test montre combien une évaluation sur les seules questions de réglage serait trompeuse. L'annotation humaine des réponses est en cours.
 
-L'environnement PyTorch est en général fourni par le site. **Ne réinstallez pas `torch` par-dessus**
-— la version fournie est compilée pour le pilote et l'architecture GPU exacts de la machine.
+![Recherche et temps de réponse](resultats/06_rag.png)
 
-```bash
-# 1. activer l'environnement fourni par le site (exemple)
-module load pytorch                 # ou : conda activate /chemin/vers/env/partage
+### 7.4 Pistes écartées après mesure
 
-# 2. vérifier ce qui est déjà là
-python -c "import torch, transformers; print(torch.__version__, torch.cuda.is_available())"
+- **Reformulation de la question par le LLM :** elle pouvait changer le sens.
+- **Index de questions générées :** recherche dégradée.
 
-# 3. compléter uniquement ce qui manque, dans votre espace personnel
-pip install --user nvidia-ml-py psutil            # mesure d'énergie précise
-```
+## 8. Agent
 
-Le notebook fonctionne même sans `pynvml`, sans `flash-attn`, sans `bitsandbytes`, sans `scipy` :
-chaque absence est détectée, signalée, et désactive proprement la fonctionnalité concernée.
+Quatre outils : fiche d'un prêt, explication de la PD, perte selon un scénario (approximation par le ratio du portefeuille) et recherche dans la norme.
 
-### Ailleurs (station de travail, machine virtuelle GPU)
+| Routage | Mise au point (26 cas) | Test neuf (12 cas) |
+|---|---|---|
+| Mots-clés | 21/26 | 5/12 |
+| LLM | 25/26 | 7/12 (IC 0,32–0,81) |
 
-```bash
-pip install -r requirements_hpc.txt
-# puis décommenter la ligne torch dans le fichier si torch n'est pas déjà installé
-```
+**Incident instructif :** une première version annonçait le montant d'un prêt comme sa provision. Le contrôle automatique ne le voyait pas, car le nombre existait bien. Désormais, **tous les montants sont calculés, libellés et écrits par le code**.
 
-### Lancement
+## 9. Limites
 
-```bash
-jupyter lab Energy_Efficient_LLM_Benchmark_V4.ipynb
-```
+- Le classement en stages ignore la hausse de la PD depuis l'octroi, pourtant centrale dans IFRS 9.
+- La PD repose sur des données d'octroi, sans comportement ultérieur.
+- Prêts à la consommation américains : les résultats ne se transposent pas à un portefeuille européen.
+- Norme dans sa version de 2016, sans les amendements ultérieurs ; recherche limitée à la dépréciation (§ 5.5, B5.5, annexe A).
+- Paragraphes attendus non validés par un expert.
+- Échantillons de test du RAG et de l'agent petits.
 
-Sur un cluster avec ordonnanceur, réservez d'abord un GPU (le notebook n'a besoin que d'un seul) :
+## 10. Feuille de route
 
-```bash
-srun --gres=gpu:1 --time=04:00:00 --pty bash        # SLURM, exemple
-```
+- [ ] Annotation humaine et accord avec le juge LLM
+- [ ] Critère de hausse significative du risque fondé sur la PD
+- [ ] API FastAPI, interface Streamlit, tests, Docker, intégration continue
+- [ ] Rapport de validation et synthèse pour comité des risques
 
----
+## 11. Reproduction
 
-## 2. Diagnostic : ce que fait le notebook au démarrage
+1. Importer `notebooks/risque_credit_ifrs9.ipynb` dans Kaggle et ajouter le jeu de données Lending Club.
+2. Exécuter la partie PD et ECL (CPU).
+3. Activer un GPU pour la partie RAG et agent ; la norme est téléchargée par le code.
 
-Les six premières parties ne chargent aucun modèle et s'exécutent en moins d'une minute.
-
-| Partie | Vérification |
-|---|---|
-| PART 1 | Système, disque, réseau, pile `requests`, cache Hugging Face existant |
-| PART 2 | GPU réel : nom, VRAM, capacité de calcul, SM, pilote, CUDA, limite de puissance |
-| PART 3 | Chaque bibliothèque importée pour de bon, chaque backend sondé séparément |
-| PART 4 | Disponibilité réelle de chaque modèle et faisabilité mémoire |
-
-Chaque contrôle porte un statut : **OK**, **WARNING**, **BLOCKER**. Seuls les bloquants réels
-(aucun GPU, PyTorch inutilisable) empêchent les campagnes — et même alors, les parties d'analyse
-restent utilisables sur des résultats antérieurs.
-
-Ensuite, deux fonctions confirment que la chaîne tient :
-
-- `SELF_TEST()` — douze contrôles de plomberie en quelques secondes, sans charger de modèle :
-  chemins, schéma, gains, tableaux vides, figures, JSONL, statuts d'échec simulés.
-- `run_validation()` — dix niveaux (`LEVEL 0` environnement → `LEVEL 9` campagne complète) exécutés
-  sur le plus petit modèle disponible, huit tokens, une répétition. Une à deux minutes.
-
-**Un niveau qui échoue n'interdit rien.** Il indique quelle partie du notebook sera dégradée. Si
-l'énergie n'est pas mesurable, les temps et débits le restent, et les colonnes énergétiques valent
-`NaN` avec le statut `ENERGY_UNAVAILABLE`.
-
----
-
-## 3. Les quatre réglages qui comptent
-
-Tout se trouve dans la cellule **PART 0 — CONFIGURATION**. Aucun paramètre expérimental n'est caché
-ailleurs dans le notebook.
-
-### `GPU_INDEX`
-
-```python
-GPU_INDEX = 0        # index du GPU utilisé
-```
-
-Un seul GPU est utilisé, jamais plusieurs automatiquement. Sur un nœud multi-GPU, `nvidia-smi -L`
-donne les index disponibles. Pour isoler complètement un GPU :
-
-```bash
-CUDA_VISIBLE_DEVICES=2 jupyter lab      # le GPU 2 devient l'index 0
-```
-
-### `FAST_MODE` et `FULL_CAMPAIGN`
-
-```python
-FAST_MODE     = True      # valeur par défaut
-FULL_CAMPAIGN = False
-```
-
-| Régime | Modèles | Batchs | Contextes | Sorties | Répétitions | Durée indicative |
-|---|---|---|---|---|---|---|
-| `FAST_MODE = True` | 1 à 2 | 1, 4 | 512, 2048 | 32, 128 | 2 | 20 à 40 min |
-| Les deux à `False` | jusqu'à 4 | 1→8 | 512→4096 | 64→256 | 3 | 3 à 6 h |
-| `FULL_CAMPAIGN = True` | tous les disponibles | 1→32 | 512→16384 | 32→512 | 3 | 20 à 60 h |
-
-Avant toute campagne, le nombre d'expériences, de modèles, de sous-processus et une estimation de
-durée sont affichés. Commencez toujours par `FAST_MODE` : la campagne complète ne devrait être
-lancée qu'une fois la chaîne validée sur votre machine.
-
-### `RUN_MODELS`
-
-```python
-RUN_MODELS = None                              # sélection automatique
-RUN_MODELS = ["qwen25-7b", "llama31-8b"]       # choix explicite
-```
-
-Laissé à `None`, le notebook choisit selon le régime, la VRAM détectée et la disponibilité réelle.
-Les clés disponibles sont listées par la table du registre (PART 4).
-
-### `LOCAL_FILES_ONLY`
-
-```python
-LOCAL_FILES_ONLY = False    # téléchargement autorisé, repli sur le cache si le réseau tombe
-LOCAL_FILES_ONLY = True     # aucun accès réseau, cache local exclusivement
-```
-
-Mettez `True` sur un nœud de calcul sans accès sortant, après avoir peuplé le cache depuis un nœud
-de connexion.
-
----
-
-## 4. Cache Hugging Face
-
-Sur un cluster, le répertoire personnel est souvent limité à quelques dizaines de gigaoctets. Un
-seul modèle de 14 milliards de paramètres pèse une trentaine de gigaoctets en BF16 : le cache doit
-donc vivre ailleurs.
-
-Le notebook choisit automatiquement le premier emplacement inscriptible disposant d'au moins 40 GB
-parmi `/tmp`, `/scratch`, `/local`, puis le répertoire personnel en dernier recours. Toutes les
-variables d'environnement (`HF_HOME`, `HF_HUB_CACHE`, `TORCH_HOME`, `TRITON_CACHE_DIR`, `TMPDIR`…)
-sont positionnées **avant tout import de `torch` ou de `huggingface_hub`** — posées après, elles
-seraient ignorées et le quota se remplirait en cours de campagne.
-
-Pour forcer un emplacement :
-
-```bash
-export ENERBENCH_WORK_ROOT=/scratch/$USER/llm_energy
-jupyter lab Energy_Efficient_LLM_Benchmark_V4.ipynb
-```
-
-Pour pré-télécharger depuis un nœud de connexion :
-
-```bash
-export HF_HUB_CACHE=/scratch/$USER/llm_energy/hf/hub
-huggingface-cli download Qwen/Qwen2.5-7B-Instruct
-```
-
-Modèles sous licence (Llama, Gemma, Mistral) : acceptez la licence sur `huggingface.co`, puis
-`export HF_TOKEN=hf_...`. Sans jeton, ils sont marqués `GATED` et simplement ignorés — la campagne
-se poursuit avec les autres.
-
----
-
-## 5. Déroulement d'une campagne
-
-```
-PART 0 → 7    configuration, diagnostics, moteur de mesure       (< 1 min, sans GPU chargé)
-SELF_TEST()   plomberie du framework                             (quelques secondes)
-run_validation()  chaîne complète, LEVEL 0 → 9                   (1 à 2 min)
-PART 8 → 21   campagnes de mesure, chacune indépendante          (durée selon le régime)
-PART 22 → 30  analyse, Pareto, break-even, recommandation, export (quelques secondes)
-```
-
-Les parties de mesure couvrent : ligne de base, quantification, attention, cache KV, décodage
-spéculatif, MoE, élagage, élagage de contexte, balayage de batch, comparaison individuelle,
-combinaisons par paires, ablation, comparaison inter-GPU, mise à l'échelle des modèles, du contexte
-et de la sortie.
-
-Chaque partie affiche immédiatement un tableau au même format, suivi de la meilleure configuration
-courante :
-
-```
-label, time, Tokens, tokens_per_second, Temps/token (ms), Puissance moyenne (W),
-Puissance max (W), energy, Energie/token (J), GPU util (%), GPU memory util (%),
-VRAM alloc (GB), VRAM reserved (GB), gain_tokens_%, gain_temps_%, gain_energie_%
-```
-
-Convention de signe : **un gain positif est toujours une amélioration** — moins d'énergie, moins de
-temps, plus de tokens par seconde.
-
----
-
-## 6. Résultats produits
-
-Tout est écrit sous la racine de travail affichée par la PART 0.
-
-```
-results/
-  results_main.csv           tableau principal, colonnes ci-dessus
-  results_full.csv           toutes les métadonnées de chaque mesure
-  results_raw.jsonl          journal brut, une ligne par expérience (source de la reprise)
-  experiment_errors.jsonl    chaque exception avec sa trace complète
-  hardware_info.json         identité exacte du GPU
-  campaign_config.json       configuration et son empreinte SHA-256
-  reproducibility.json       instantané matériel + logiciel + configuration
-tables/
-  batch_sweep.csv  pareto.csv  ablation.csv  gpu_comparison.csv  model_comparison.csv
-  quality.csv  break_even.csv  final_ranking.csv  recommendations.csv  (et une table par méthode)
-figures/
-  fig01 … fig14 + une figure par étape d'optimisation
-logs/
-  job_*.log                  sortie complète de chaque sous-processus
-```
-
-Les quatorze figures obligatoires vont de l'énergie par token des lignes de base au classement
-final, en passant par la frontière de Pareto et la figure centrale du projet : **accélération contre
-économie d'énergie**.
-
----
-
-## 7. Comparaison inter-GPU
-
-Le notebook mesure un GPU à la fois — celui sur lequel il tourne. Pour comparer A100 40 GB,
-A100 80 GB et H200 :
-
-1. Exécutez la même campagne sur chaque machine, **sans changer la configuration** (l'empreinte
-   SHA-256 doit rester identique).
-2. Copiez les `results_raw.jsonl` de chaque machine dans le répertoire `results/` d'une seule.
-3. Réexécutez les parties d'analyse. La comparaison inter-GPU, la carte de chaleur
-   optimisation × GPU et `gpu_comparison.csv` se construisent automatiquement à partir de la clé
-   `gpu_key` portée par chaque mesure.
-
-La partie 19 indique explicitement quels GPU sont présents dans les données et ce qui manque encore.
-
----
-
-## 8. Reprise d'une campagne interrompue
-
-Chaque expérience porte un `experiment_id` déterministe, calculé à partir du GPU, du modèle, de la
-charge, du batch, du contexte, de la sortie, de la graine et de tous les drapeaux d'optimisation.
-
-**Pour reprendre : réexécutez simplement la cellule.** Ce qui est déjà terminé est sauté, la
-campagne repart où elle s'est arrêtée. Cela vaut après une coupure de courant, une expiration de
-réservation, une interruption clavier ou un plantage CUDA.
-
-```python
-FORCE_RERUN = True      # dans PART 0 : tout recalculer en ignorant l'existant
-```
-
-Pour rejouer une seule mesure :
-
-```python
-rerun_experiment("a1b2c3d4e5f60718")     # identifiant lu dans results_main.csv
-```
-
----
-
-## 9. Dépannage
-
-### `RequestsDependencyWarning: urllib3 (…) doesn't match a supported version`
-
-Sans conséquence. Le notebook le classe `WARNING`, vérifie que `requests` fonctionne réellement,
-conserve l'information dans le diagnostic, puis rend le message silencieux. **Ce n'est jamais une
-cause de blocage.**
-
-### Un modèle reste en `GATED`
-
-Licence non acceptée. Acceptez-la sur `huggingface.co`, puis `export HF_TOKEN=hf_...` avant de
-relancer Jupyter. Sans cela le modèle est ignoré et les autres sont mesurés normalement.
-
-### Un modèle reste en `UNAVAILABLE`
-
-Soit le nœud n'a pas d'accès sortant, soit le modèle n'est pas dans le cache. Pré-téléchargez
-depuis un nœud de connexion (section 4), ou passez `LOCAL_FILES_ONLY = True` pour ne travailler
-qu'avec ce qui est déjà local.
-
-### `OOM` sur plusieurs configurations
-
-Comportement normal et attendu : la configuration est enregistrée avec le statut `OOM`, la VRAM est
-libérée, la campagne continue. Pour en réduire le nombre, diminuez `BATCH_SIZES` ou
-`CONTEXT_LENGTHS`, ou choisissez des modèles plus petits dans `RUN_MODELS`.
-
-### `TIMEOUT`
-
-Le sous-processus a dépassé `TIMEOUT_SECONDS` (1800 s par défaut) et son groupe de processus a été
-tué. Fréquent au tout premier lancement, quand le téléchargement des poids est compté dans le
-délai. Pré-téléchargez les modèles, ou augmentez `TIMEOUT_SECONDS`.
-
-### `ENERGY_UNAVAILABLE`, énergie à `NaN`
-
-Ni NVML ni `nvidia-smi` ne sont exploitables (fréquent en conteneur ou sur GPU partagé en MIG).
-Installez `nvidia-ml-py`. À défaut, les temps, débits et VRAM restent parfaitement valides —
-l'énergie n'est jamais inventée.
-
-### FlashAttention 2 marqué `SKIPPED`
-
-Le paquet n'est pas installé ou n'est pas utilisable avec cette version de `transformers`. Le
-notebook utilise alors SDPA et le dit. **SDPA n'est jamais présenté comme FlashAttention.**
-
-### Le kernel Jupyter meurt
-
-Ne devrait pas arriver : aucun modèle n'est chargé dans le kernel. Toute opération CUDA se déroule
-dans un sous-processus jetable. Si cela survient malgré tout, le journal du sous-processus
-correspondant (`logs/job_*.log`) contient la cause exacte, et la reprise est automatique.
-
-### Aucune recommandation en sortie
-
-Aucune mesure valide n'a été produite. Vérifiez le niveau atteint par `run_validation()` et le
-fichier `experiment_errors.jsonl`. Le moteur de recommandation ne propose **que** des configurations
-réellement exécutées : il ne recommandera jamais une combinaison qu'il n'a pas mesurée.
-
----
-
-## 10. Principes d'architecture
-
-| Principe | Mise en œuvre |
-|---|---|
-| Le kernel ne charge jamais de modèle | Toute opération CUDA vit dans un sous-processus jetable |
-| Aucun blocage global | Validation progressive par niveaux, jamais un verrou tout-ou-rien |
-| Aucun échec silencieux | Pas un seul `except: pass` ; chaque exception est tracée et journalisée |
-| Aucune mesure inventée | Sans backend d'énergie : `NaN` et `ENERGY_UNAVAILABLE` |
-| Comparaison honnête | Chaque variante porte le `baseline_id` de sa propre référence |
-| Reprise systématique | Identifiant déterministe, journal JSONL append-only |
-| Un seul modèle en VRAM | `charger → mesurer → sauvegarder → décharger → nettoyer → suivant` |
-
-Statuts possibles : `OK`, `WARNING`, `SKIPPED`, `OOM`, `TIMEOUT`, `ERROR`, `NOT_APPLICABLE`,
-`INVALID_CONFIGURATION`.
-
----
-
-## 11. Portée des résultats
-
-Les mesures produites décrivent le matériel, les modèles, les versions logicielles et les charges
-effectivement testés — rien de plus. Trois limites méritent d'être gardées à l'esprit au moment de
-rédiger :
-
-- **La quantification n'accélère pas toujours.** Sur une architecture dépourvue de support natif
-  pour le format entier visé, elle peut allonger le décodage et augmenter l'énergie totale tout en
-  réduisant fortement la VRAM. Le notebook rapporte ce résultat tel qu'il est mesuré.
-- **Le décodage spéculatif dépend du couple de modèles.** Le taux d'acceptation est déduit du
-  nombre réel de passes avant du modèle cible, jamais supposé.
-- **Une économie d'énergie sans mesure de qualité n'est pas un résultat.** La partie qualité est
-  optionnelle ; lorsqu'elle est absente, le notebook l'écrit explicitement plutôt que de laisser
-  croire que la qualité est préservée.
+Les données et les modèles ne sont pas inclus dans ce dépôt.
