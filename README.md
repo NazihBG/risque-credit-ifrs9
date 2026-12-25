@@ -185,7 +185,7 @@ Test final sur 20 questions neuves :
 | Paragraphe attendu cité | 35 % | 35 % |
 | Temps médian | 12 s | 43 s |
 
-**Conclusion :** 3 questions améliorées en recherche et aucune dégradée, mais l'intervalle du gain de recall inclut zéro. La recherche simple reste le choix par défaut. L'écart entre mise au point et test montre combien une évaluation sur les seules questions de réglage serait trompeuse. L'annotation humaine des réponses est en cours.
+**Conclusion :** 3 questions améliorées en recherche et aucune dégradée, mais l'intervalle du gain de recall inclut zéro. La recherche simple reste le choix par défaut. L'écart entre mise au point et test montre combien une évaluation sur les seules questions de réglage serait trompeuse. L'annotation humaine des réponses reste à faire.
 
 ![Recherche et temps de réponse](resultats/06_rag.png)
 
@@ -253,6 +253,7 @@ Le cockpit et l'API lisent les modèles exportés dans `kaggle/agent/`, non incl
 - Paragraphes attendus non validés par un expert.
 - Échantillons de test du RAG et de l'agent petits.
 - Le modèle voit un montant plafonné à 35 000 $ (16 934 prêts du portefeuille sont au-delà).
+- Dans le notebook, la perte d'un prêt sous scénario annoncée par l'agent peut dépasser son exposition ; l'API et le cockpit corrigent ce point.
 - Dans le cockpit, la provision d'un prêt sous scénario est une approximation pour les stages 1 et 2.
 
 ## 11. Feuille de route
