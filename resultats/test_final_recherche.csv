@@ -1,0 +1,21 @@
+﻿question;genre;simple_recall@5;simple_MRR;simple_nDCG@5;fusion_recall@5;fusion_MRR;fusion_nDCG@5;agentique_recall@5;agentique_MRR;agentique_nDCG@5
+Si un client ne paie plus depuis plus d'un mois, qu'est-ce que ça change pour la provision ?;simple;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0
+Où passe l'ajustement quand la provision augmente ou diminue d'une clôture à l'autre ?;simple;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0
+Pour des factures clients ordinaires, peut-on éviter de suivre la dégradation du risque ?;simple;0.0;0.0;0.0;0.0;0.0;0.0;1.0;0.25;0.43067655807339306
+Quels principes le calcul d'une perte attendue doit-il respecter ?;simple;1.0;0.5;0.6309297535714575;1.0;1.0;1.0;1.0;0.5;0.6309297535714575
+Jusqu'à quelle durée au maximum doit-on estimer les pertes ?;simple;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0
+Une ligne de crédit renouvelable peut-elle être provisionnée au-delà de la durée prévue au contrat ?;simple;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0
+Un emprunteur très solide peut-il être traité comme si son risque n'avait pas augmenté ?;simple;1.0;0.5;0.6934264036172708;1.0;1.0;0.8772153153380493;1.0;0.5;0.6934264036172708
+La garantie prise sur un prêt compte-t-elle dans le calcul des pertes ?;simple;1.0;0.25;0.43067655807339306;1.0;0.2;0.38685280723454163;1.0;0.25;0.43067655807339306
+Suffit-il de retenir le scénario économique le plus probable ?;simple;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0
+Quel taux utilise-t-on pour ramener les pertes futures à aujourd'hui ?;simple;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0
+Si la situation d'un emprunteur s'améliore, la provision peut-elle redescendre ?;simple;1.0;0.5;0.6309297535714575;1.0;0.5;0.6309297535714575;1.0;0.5;0.6309297535714575
+Peut-on juger le risque de plusieurs prêts ensemble plutôt qu'un par un ?;simple;0.0;0.0;0.0;0.5;0.25;0.2640681225725909;0.5;0.3333333333333333;0.3065735963827292
+Comment faut-il définir le défaut, et existe-t-il un délai limite ?;simple;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0
+Faut-il chercher absolument toutes les informations possibles sur l'avenir ?;simple;1.0;0.3333333333333333;0.5437713091520254;1.0;0.5;0.6240505200038379;1.0;0.3333333333333333;0.5437713091520254
+Un client a 45 jours de retard mais son risque n'a sans doute pas vraiment augmenté : que peut-on faire, et quelle provision en découle ?;multiple;0.5;1.0;0.6131471927654584;0.5;1.0;0.6131471927654584;0.5;1.0;0.6131471927654584
+Combien provisionne-t-on au départ, et qu'est-ce qui fait ensuite passer aux pertes sur toute la durée ?;multiple;0.5;1.0;0.6131471927654584;0.5;1.0;0.6131471927654584;0.5;1.0;0.6131471927654584
+Après une renégociation, comment juge-t-on le risque, et qu'est-ce qui montre qu'il est redevenu normal ?;multiple;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0;1.0
+Pour des créances commerciales, quelle simplification existe et comment utiliser un tableau par ancienneté des retards ?;multiple;0.0;0.0;0.0;0.0;0.0;0.0;0.5;0.3333333333333333;0.3065735963827292
+Pour un actif déjà déprécié dès son acquisition, que met-on en provision, et que fait-on si les flux attendus s'améliorent ?;multiple;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0;0.0
+Que doit-on regarder pour savoir si le risque a fortement augmenté, et les retards de paiement suffisent-ils ?;multiple;1.0;1.0;0.9197207891481876;1.0;1.0;1.0;1.0;1.0;0.9197207891481876
