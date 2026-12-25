@@ -219,6 +219,20 @@ Interface locale en React, servie par FastAPI, sur les 586 573 prêts. Lecture s
 | Simulateur d'octroi | Effet d'une modification du dossier sur la PD |
 | Qualité des données, validation, méthode | Contrôles de cohérence, backtest, dérive, traçabilité des fichiers |
 
+### Aperçu
+
+**Plateforme de portefeuille** : politique d'octroi prudente comparée au portefeuille actuel.
+
+![Plateforme de portefeuille](captures/plateforme.jpg)
+
+**Diagnostic d'un prêt** : le résultat et ses raisons.
+
+![Diagnostic d'un prêt](captures/diagnostic.jpg)
+
+**Comité des risques** : indicateurs clés et points d'attention.
+
+![Synthèse pour le comité des risques](captures/comite.jpg)
+
 Les explications sont construites à partir des contributions SHAP et de comparaisons dans le portefeuille (`explications.py`), sans IA générative. Elles décrivent le raisonnement du modèle, pas des causes établies.
 
 ```

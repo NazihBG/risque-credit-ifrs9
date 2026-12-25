@@ -491,7 +491,7 @@ function Portefeuille({ init }) {
       <Chart h={240} option={{ tooltip: { ...infobulle, trigger: "axis" }, grid: { left: 45, right: 15, top: 15, bottom: 28 },
         xAxis: axe({ type: "category", data: gen.map(g => g.t) }), yAxis: axe({ type: "value" }),
         series: [{ type: "line", smooth: true, color: C.cyan, areaStyle: { opacity: .15 }, data: gen.map(g => g.couverture) }] }} />
-      <p className="doux">{L("Les générations récentes ont eu moins de temps pour faire défaut.", "Recent vintages have had less time to default.")}</p>
+      <p className="doux">{L("Les générations anciennes sont presque remboursées : les prêts encore ouverts y sont surtout ceux en difficulté, d'où leur couverture élevée.", "Older vintages are almost repaid: the loans still open are mostly the troubled ones, hence their high coverage.")}</p>
     </Panneau>
   </>;
 }
@@ -604,6 +604,7 @@ function Diagnostic({ d }) {
 function Pret({ etat }) {
   const [stage, setStage] = useState(1), [id, setId] = useState(etat.pret ?? null);
   const { data: d, erreur } = useDonnees(id ? `/api/pret/${id}` : null);
+  useEffect(() => { if (d) setStage(d.fiche.stage); }, [d]);   // l'onglet suit le prêt ouvert
   return <>
     <Panneau><ChoixPret {...{ stage, setStage, id, setId }} /></Panneau>
     {erreur && <div className="alerte rouge">{erreur}</div>}
