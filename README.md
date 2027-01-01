@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/cover.svg" width="100%" alt="Risque de crédit IFRS 9 : AUC 0,681" /></p>
+
 # Risque de crédit et IFRS 9 : modélisation de la PD, provisionnement, RAG et agent
 
 Chaîne complète sur les prêts Lending Club à 36 mois : **octroi → probabilité de défaut → provision IFRS 9 → scénarios → assistant interrogeant le portefeuille et la norme**, avec une évaluation à chaque étage, y compris quand elle est défavorable.
@@ -271,3 +273,7 @@ Le cockpit et l'API lisent les modèles exportés dans `kaggle/agent/`, non incl
 3. Activer un GPU pour la partie RAG et agent ; la norme est téléchargée par le code.
 
 Les données et les modèles ne sont pas inclus dans ce dépôt.
+
+---
+
+<p align="center"><a href="https://github.com/NazihBG">← Tous mes projets</a></p>
